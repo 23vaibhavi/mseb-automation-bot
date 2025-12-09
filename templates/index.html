@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bill Details</title>
+  <!-- ✅ Bootstrap CSS CDN -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <!-- ✅ SheetJS Library (for Excel export) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.17.5/xlsx.full.min.js"></script>
+  <style>
+    #loader {
+      display: none;
+    }
+    .table-responsive {
+      max-height: 600px;
+      overflow-y: auto;
+    }
+    .modal-body {
+      background-color: #f9f9f9;
+      padding: 20px;
+    }
+    .modal-header {
+      background-color: #007bff;
+      color: white;
+    }
+    .section-title {
+      background-color: #e9ecef;
+      padding: 10px;
+      margin-top: 10px;
+      font-weight: bold;
+    }
+    .table th {
+      background-color: #f2f2f2;
+      text-align: left;
+    }
+    .table td {
+      padding: 8px;
+    }
+    .btn-close {
+      color: white;
+    }
+  </style>
+</head>
+<body class="bg-light">
+
+  <div class="container py-5">
+    <h2 class="text-center text-danger mb-4">MSEB Bill Details</h2>
+
+    <div class="row justify-content-center mb-4">
+      <div class="col-md-3 d-flex align-items-center gap-2">
+        <label for="dateInput" class="form-label m-0">Select Date:</label>
+        <input type="date" id="dateInput" class="form-control" />
+        <button onclick="fetchBills()" class="btn btn-primary text-white">Fetch Bills</button>
+      </div>
+    </div>
+
+    <div class="text-danger text-center mb-3" id="errorMessage"></div>
+    <div class="text-center mb-3" id="loader">⏳ Loading data, please wait...</div>
+
+    <div class="table-responsive" id="billContainer"></div>
+
+    <!-- Excel Export Button -->
+    <div class="text-center mt-4">
+      <button onclick="downloadExcel()" class="btn btn-success">Download as Excel</button>
+    </div>
+  </div>
+
+  <!-- ✅ Bootstrap Modal for Full Bill Details -->
+  <div class="modal fade" id="billModal" tabindex="-1" aria-labelledby="billModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="billModalLabel">Bill Details</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body" id="modalBodyContent">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ✅ Bootstrap JS CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+  <script>
+    let allBillsData = [];
+
+    // Define the field order for display and export
+    const fieldOrder = [
+      "consumer_number", "consumer_name", "consumer_address_line_1", "consumer_address_line_2",
+      "village", "pincode", "email", "mobile_no", "activity", "meter_number", "seasonal", "tarif_code",
+      "tarif_category", "connected_load", "urban_rural_flag", "express_feeder_flag", "contract_demand",
+      "feeder_voltage", "bill_date", "due_date", "amount", "amount_in_words", "date_if_paid_upto", "amount_if_paid_upto",
+      "date_if_paid_after", "amount_if_paid_after", "billed_demand_kva", "billed_pf", "demand_charges",
+      "wheeling_charges", "energy_charges", "tod_tariff_ec", "fac", "electricity_duty", "tax_on_sale",
+      "charges_for_excess_demand", "debit_bill_adjustment", "delayed_payment_charges_rs",
+      "principle_arrears", "interest_arrears", "prompt_payment_discount_before_PPD","prompt_payment_discount_after_PPD",
+      "incremental_consum_rebate_before_PPD","incremental_consum_Rebate_After_PPD",
+      "current_KWH","current_KVAH","previous_KWH","previous_KVAH","difference_KWH","difference_KVAH","multiplying_factor_KWH",
+      "multiplying_factor_KVAH","consumption_KWH","consumption_KVAH","LT_metering_KWH","LT_metering_KVAH",
+      "adjustment_solar_KWH","adjustment_solar_KVAH","assessed_consumption_KWH","assessed_consumption_KVAH",
+      "total_consumption_KWH","total_consumption_KVAH", "reg_date_time"
+    ];
+
+    const tableDisplayFields = [
+      "consumer_number", "consumer_name", "bill_date", "amount"
+    ];
+
+    async function fetchBills() {
+      const selectedDate = document.getElementById("dateInput").value;
+      const errorMessage = document.getElementById("errorMessage");
+      const loader = document.getElementById("loader");
+      const container = document.getElementById("billContainer");
+
+      errorMessage.textContent = "";
+      container.innerHTML = "";
+
+      if (!selectedDate) {
+        errorMessage.textContent = "⚠️ Please select a valid date.";
+        return;
+      }
+
+      try {
+        loader.style.display = "block";
+        const response = await fetch(`/api/bills?date=${selectedDate}`);
+        const data = await response.json();
+        loader.style.display = "none";
+
+        if (response.status !== 200) {
+          errorMessage.textContent = `⚠️ Error: ${data.error || "Unable to fetch data"}`;
+          return;
+        }
+
+        if (data.length === 0) {
+          container.innerHTML = "<p class='text-center'>No bills found for the selected date.</p>";
+          return;
+        }
+
+        // Save the data for later Excel download
+        allBillsData = data.map(bill => {
+          const orderedBill = {};
+          fieldOrder.forEach(field => {
+            orderedBill[field] = bill[field] || '-'; // Ensure no undefined values
+          });
+          return orderedBill;
+        });
+
+        const table = document.createElement("table");
+        table.className = "table table-bordered table-hover table-striped";
+
+        const thead = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+
+        // Show only the subset of fields in the table
+        tableDisplayFields.forEach(key => {
+          const th = document.createElement("th");
+          th.textContent = key.replace(/_/g, " ").toUpperCase();
+          headerRow.appendChild(th);
+        });
+
+        const actionTh = document.createElement("th");
+        actionTh.textContent = "Actions";
+        headerRow.appendChild(actionTh);
+        thead.appendChild(headerRow);
+
+        const tbody = document.createElement("tbody");
+
+        data.forEach((bill) => {
+          const row = document.createElement("tr");
+          tableDisplayFields.forEach((key) => {
+            const td = document.createElement("td");
+            td.textContent = formatValue(bill[key]);
+            row.appendChild(td);
+          });
+
+          const actionTd = document.createElement("td");
+          const viewBtn = document.createElement("button");
+          viewBtn.textContent = "View Details";
+          viewBtn.className = "btn btn-sm btn-primary";
+          viewBtn.setAttribute("data-bs-toggle", "modal");
+          viewBtn.setAttribute("data-bs-target", "#billModal");
+          viewBtn.onclick = () => populateModal(bill);
+          actionTd.appendChild(viewBtn);
+          row.appendChild(actionTd);
+
+          tbody.appendChild(row);
+        });
+
+        table.appendChild(thead);
+        table.appendChild(tbody);
+        container.appendChild(table);
+
+      } catch (error) {
+        loader.style.display = "none";
+        console.error("Error fetching data:", error);
+        errorMessage.textContent = "⚠️ Something went wrong. Please try again.";
+      }
+    }
+
+    function formatValue(value) {
+      if (!value) return "-";
+      if (typeof value === "string" && value.includes("Q")) {
+        return new Date(value).toLocaleDateString("en-GB");
+      }
+      return value;
+    }
+
+    function populateModal(bill) {
+      const modalBody = document.getElementById("modalBodyContent");
+      modalBody.innerHTML = "";
+
+      const table = document.createElement("table");
+      table.className = "table table-bordered";
+
+      let sectionHeader = document.createElement("div");
+      sectionHeader.className = "section-title";
+      sectionHeader.textContent = "Consumer Information";
+      modalBody.appendChild(sectionHeader);
+
+      fieldOrder.forEach(key => {
+        if (bill.hasOwnProperty(key)) {
+          const row = document.createElement("tr");
+          const th = document.createElement("th");
+          th.textContent = key.replace(/_/g, " ").toUpperCase();
+          const td = document.createElement("td");
+          td.textContent = formatValue(bill[key]);
+          row.appendChild(th);
+          row.appendChild(td);
+          table.appendChild(row);
+        }
+      });
+
+      modalBody.appendChild(table);
+    }
+
+    function downloadExcel() {
+    const ws = XLSX.utils.json_to_sheet(allBillsData);
+
+    // Custom column widths
+    const colWidths = [
+      { wch: 20 }, { wch: 25 }, { wch: 25 }, { wch: 20 },
+      { wch: 15 }, { wch: 15 }, { wch: 25 }, { wch: 15 },
+      { wch: 20 }, { wch: 20 }, { wch: 18 }, { wch: 18 },
+      { wch: 15 }, { wch: 25 }, { wch: 20 }, { wch: 18 },
+      { wch: 18 }, { wch: 15 }, { wch: 18 }, { wch: 18 },
+      { wch: 20 }, { wch: 18 }, { wch: 15 }, { wch: 25 }
+    ];
+
+    // Header style with colors
+    const headerStyle = {
+      font: { bold: true, sz: 12, color: { rgb: "FFFFFF" } }, // White text color
+      fill: { fgColor: { rgb: "4CAF50" } }, // Green background color
+      alignment: { horizontal: "center", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "000000" } },
+        left: { style: "thin", color: { rgb: "000000" } },
+        right: { style: "thin", color: { rgb: "000000" } },
+        bottom: { style: "thin", color: { rgb: "000000" } }
+      }
+    };
+
+    // Cell style for data rows
+    const cellStyle = {
+      font: { sz: 10, color: { rgb: "000000" } }, // Black text color
+      alignment: { horizontal: "left", vertical: "center" },
+      border: {
+        top: { style: "thin", color: { rgb: "000000" } },
+        left: { style: "thin", color: { rgb: "000000" } },
+        right: { style: "thin", color: { rgb: "000000" } },
+        bottom: { style: "thin", color: { rgb: "000000" } }
+      },
+      fill: { fgColor: { rgb: "F9F9F9" } } // Light gray background for cells
+    };
+
+    // Set the headers with styles
+    const headers = Object.keys(allBillsData[0]);
+    headers.forEach((header, index) => {
+      const cell = ws[XLSX.utils.encode_cell({ r: 0, c: index })];
+      if (cell) {
+        cell.s = headerStyle; // Apply header style
+      }
+    });
+
+    // Apply column widths
+    ws['!cols'] = colWidths;
+
+    // Apply styles to the body cells
+    allBillsData.forEach((row, rowIndex) => {
+      headers.forEach((header, colIndex) => {
+        const cell = ws[XLSX.utils.encode_cell({ r: rowIndex + 1, c: colIndex })];
+        if (cell) {
+          cell.s = cellStyle; // Apply cell style
+        }
+      });
+    });
+
+    // Apply custom row heights (this is our simulated padding)
+    ws['!rows'] = [];
+    for (let i = 0; i < allBillsData.length + 1; i++) {
+      ws['!rows'].push({ hpt: 25 }); // Row height in points (height for padding)
+    }
+
+    // Create a new workbook and append the sheet with styled content
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "MSEB Bill Details");
+
+    // Write the file with the specified name
+    XLSX.writeFile(wb, "MSEB_Bill_Details.xlsx");
+  }
+  </script>
+</body>
+</html>

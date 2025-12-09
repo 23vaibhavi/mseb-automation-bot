@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+env/
+venv/
+.venv/
+
+# Environment files
+*.env
+
+# Selenium driver logs
+chromedriver.log
+
+# IDE files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local database or temp files
+*.db
+*.sqlite3
+/temp/
+
+# Logs
+*.log
+
+#sql 
+.sql
+
+#xlsx
+.xlsx
+
+#txt
+.txt
